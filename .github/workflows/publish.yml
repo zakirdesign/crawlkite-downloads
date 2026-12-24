@@ -1,0 +1,35 @@
+name: Publish release
+
+# The installers are larger than git allows for one file, so they arrive in pieces on a branch named upload-<version>.
+# This joins them, checks every checksum, and creates the release. Delete the upload branch afterwards.
+on:
+  push:
+    branches: ['upload-*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Join and check
+        run: |
+          set -euo pipefail
+          [ -f READY ] || { echo "Upload is not complete yet."; exit 0; }
+          mkdir out
+          cp SHA256SUMS.txt out/
+          while read -r _ name; do cat "parts/$name".part-* > "out/$name"; done < SHA256SUMS.txt
+          (cd out && sha256sum -c SHA256SUMS.txt)
+      - name: Create the release
+        run: |
+          set -euo pipefail
+          [ -f READY ] || exit 0
+          ver="${BRANCH#upload-}"
+          gh release create "v$ver" --target main --title "CrawlKite $ver" --notes-file NOTES.md out/*
